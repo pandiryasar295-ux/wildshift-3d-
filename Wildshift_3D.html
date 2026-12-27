@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Wildshift 3D</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101b20;font-family:system-ui,Arial;color:#fff;touch-action:none}
+#game{position:fixed;inset:0}canvas{display:block;width:100%;height:100%}
+#top{position:fixed;top:12px;left:12px;right:12px;display:flex;justify-content:space-between;align-items:center;pointer-events:none}
+.pill{background:#071116b8;border:1px solid #ffffff28;border-radius:18px;padding:8px 12px;font-size:12px;backdrop-filter:blur(8px)}
+#hint{position:fixed;top:55px;left:50%;transform:translateX(-50%);white-space:nowrap;background:#071116a8;border-radius:14px;padding:6px 10px;font-size:11px;color:#dce9e4;pointer-events:none}
+#controls{position:fixed;inset:auto 0 0 0;height:190px;pointer-events:none}
+#stick{position:absolute;left:22px;bottom:22px;width:116px;height:116px;border-radius:50%;background:#07111670;border:2px solid #ffffff55;pointer-events:auto;touch-action:none}
+#nub{position:absolute;left:34px;top:34px;width:44px;height:44px;border-radius:50%;background:#e9f4e9c9;border:2px solid #fff;box-shadow:0 3px 12px #0008}
+#buttons{position:absolute;right:14px;bottom:18px;display:grid;grid-template-columns:repeat(2,66px);gap:9px;pointer-events:auto}
+button{border:1px solid #ffffff55;background:#071116c9;color:white;border-radius:17px;padding:10px 5px;font-weight:700;font-size:11px;min-height:48px;box-shadow:0 3px 12px #0005}
+button:active{background:#547d62}
+#forms{position:fixed;left:50%;transform:translateX(-50%);bottom:158px;display:flex;gap:6px;pointer-events:auto}
+#forms button{min-width:54px;padding:8px 7px;border-radius:14px}
+#forms button.active{background:#6b9a70;color:#07130b;border-color:#d9ffda}
+#settings{position:fixed;right:12px;top:53px;pointer-events:auto}
+#settings select{background:#071116c9;color:#fff;border:1px solid #ffffff55;border-radius:12px;padding:7px;font-size:11px}
+#message{position:fixed;left:50%;top:88px;transform:translateX(-50%);background:#071116d9;border:1px solid #ffffff33;border-radius:14px;padding:8px 12px;font-size:12px;opacity:0;transition:opacity .25s;pointer-events:none}
+@media (max-height:520px){#controls{height:145px}#stick{width:90px;height:90px}#nub{left:25px;top:25px;width:36px;height:36px}#forms{bottom:120px}#buttons{grid-template-columns:repeat(2,58px)}button{min-height:40px}}
+</style>
+</head>
+<body>
+<div id="game"></div>
+<div id="top"><div class="pill">🌿 WILDSHIFT 3D</div><div class="pill" id="formName">İnsan formu</div></div>
+<div id="hint">Sol joystick: hareket · Ekranı sürükle: kamera</div>
+<div id="settings"><select id="quality"><option value="low">Performans</option><option value="mid" selected>Dengeli</option><option value="high">Yüksek</option></select></div>
+<div id="message"></div>
+<div id="forms">
+<button class="active" data-form="human">🧍 İnsan</button>
+<button data-form="wolf">🐺 Kurt</button>
+<button data-form="bear">🐻 Ayı</button>
+<button data-form="eagle">🦅 Kartal</button>
+<button data-form="dragon">🐉 Ejderha</button>
+</div>
+<div id="controls">
+<div id="stick"><div id="nub"></div></div>
+<div id="buttons"><button id="jump">⬆ Zıpla</button><button id="run">⚡ Koş</button><button id="ability">✦ Yetenek</button><button id="reset">◎ Merkezle</button></div>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(()=>{
+const host=document.getElementById('game');
+if(!window.THREE){host.innerHTML='<div style="padding:28px">3D motoru yüklenemedi. İnternet bağlantını kontrol edip dosyayı Chrome ile yeniden aç.</div>';return}
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x9bb9c2);scene.fog=new THREE.Fog(0x9bb9c2,28,105);
+const camera=new THREE.PerspectiveCamera(62,innerWidth/innerHeight,.1,180);
+const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'low-power'});
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=false;
+renderer.outputEncoding=THREE.sRGBEncoding;host.appendChild(renderer.domElement);
+scene.add(new THREE.HemisphereLight(0xd8edff,0x46513b,1.35));
+const sun=new THREE.DirectionalLight(0xffe2b5,1.15);sun.position.set(-25,35,18);scene.add(sun);
+const mat=(c,r=.9)=>new THREE.MeshStandardMaterial({color:c,roughness:r});
+const groundMat=mat(0x526b45), trunkMat=mat(0x594332), leafMats=[mat(0x294c35),mat(0x365c3c),mat(0x456b43)];
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(220,220,1,1),groundMat);ground.rotation.x=-Math.PI/2;ground.position.y=-.12;scene.add(ground);
+const grid=new THREE.GridHelper(220,44,0x66785a,0x66785a);grid.position.y=-.105;grid.material.opacity=.12;grid.material.transparent=true;scene.add(grid);
+const world=new THREE.Group();scene.add(world);
+function tree(x,z,s=1){
+ const g=new THREE.Group();g.position.set(x,0,z);g.scale.setScalar(s);
+ const t=new THREE.Mesh(new THREE.CylinderGeometry(.16,.25,2.1,6),trunkMat);t.position.y=1.05;g.add(t);
+ for(let i=0;i<3;i++){let crown=new THREE.Mesh(new THREE.ConeGeometry(1.25-i*.18,2.1,7),leafMats[(i+Math.floor(x+z+100))%3]);crown.position.y=2.2+i*.72;g.add(crown)}
+ world.add(g);
+}
+for(let i=0;i<95;i++){let a=Math.random()*Math.PI*2,d=12+Math.random()*82;tree(Math.cos(a)*d,Math.sin(a)*d,.7+Math.random()*.75)}
+// stones and distant hills
+for(let i=0;i<28;i++){const rock=new THREE.Mesh(new THREE.DodecahedronGeometry(.45+Math.random()*.7,0),mat(0x77796d));rock.position.set((Math.random()-.5)*90,.15,(Math.random()-.5)*90);rock.scale.y=.55;world.add(rock)}
+const hillMat=mat(0x657b68);for(let i=0;i<12;i++){let h=new THREE.Mesh(new THREE.ConeGeometry(9+Math.random()*7,15+Math.random()*12,7),hillMat);let a=i/12*Math.PI*2;h.position.set(Math.cos(a)*82,4,Math.sin(a)*82);h.rotation.y=Math.random();world.add(h)}
+// river ribbon
+const riverMat=new THREE.MeshStandardMaterial({color:0x477f91,roughness:.25,metalness:.08});
+const river=new THREE.Mesh(new THREE.PlaneGeometry(7,100),riverMat);river.rotation.x=-Math.PI/2;river.rotation.z=.42;river.position.set(18,.005,-15);world.add(river);
+// character builder
+const player=new THREE.Group();scene.add(player);
+let form='human',parts=[],velY=0,grounded=true,flying=false,run=false;
+function addMesh(g,geo,material,x,y,z,sx=1,sy=1,sz=1){let m=new THREE.Mesh(geo,material);m.position.set(x,y,z);m.scale.set(sx,sy,sz);g.add(m);return m}
+function buildForm(f){
+ while(player.children.length)player.remove(player.children[0]);parts=[];
+ const skin=mat(f==='wolf'?0x777a78:f==='bear'?0x49382e:f==='eagle'?0x8a7861:f==='dragon'?0x31594d:0xc18b69);
+ const dark=mat(f==='wolf'?0x424747:f==='bear'?0x30251f:f==='eagle'?0x51483d:f==='dragon'?0x203d38:0x26333a);
+ const cloth=mat(0x344b58),eye=mat(0x111820,.3);
+ const sphere=new THREE.SphereGeometry(1,12,10), limb=new THREE.CapsuleGeometry(.16,.55,3,6);
+ if(f==='human'){
+  addMesh(player,new THREE.CapsuleGeometry(.34,.85,4,8),cloth,0,1.05,0);
+  addMesh(player,sphere,skin,0,1.92,0,.27,.31,.27);
+  addMesh(player,limb,skin,-.47,1.05,0,.72,.9,.72);addMesh(player,limb,skin,.47,1.05,0,.72,.9,.72);
+  addMesh(player,limb,dark,-.19,.35,0,.72,.9,.72);addMesh(player,limb,dark,.19,.35,0,.72,.9,.72);
+  addMesh(player,sphere,eye,-.105,1.96,-.235,.035,.045,.025);addMesh(player,sphere,eye,.105,1.96,-.235,.035,.045,.025);
+ } else if(f==='wolf'||f==='bear'||f==='dragon'){
+  const scale=f==='bear'?1.25:f==='dragon'?1.05:1;
+  addMesh(player,sphere,skin,0,.85,0, .72*scale,.48*scale,1.05*scale);
+  addMesh(player,sphere,skin,0,1.05,-.88*scale,.43,.4,.48);
+  addMesh(player,sphere,dark,-.27,1.4,-.99,.12,.28,.12);addMesh(player,sphere,dark,.27,1.4,-.99,.12,.28,.12);
+  addMesh(player,sphere,eye,-.15,1.15,-1.25,.045,.05,.035);addMesh(player,sphere,eye,.15,1.15,-1.25,.045,.05,.035);
+  for(let x of [-.48,.48])for(let z of [-.62,.62])addMesh(player,limb,skin,x,.36,z,.8,.9,.8);
+  if(f==='wolf')addMesh(player,new THREE.ConeGeometry(.13,.8,7),skin,0,.8,1.15,1,1,1);
+  if(f==='dragon'){for(let x of [-1,1]){let wing=addMesh(player,new THREE.ConeGeometry(.8,1.7,4),dark,x*.8,1.25,.05,1,.35,1);wing.rotation.z=x*.45}addMesh(player,new THREE.ConeGeometry(.16,1.1,7),skin,0,.75,1.5)}
+ } else if(f==='eagle'){
+  addMesh(player,sphere,skin,0,.95,0,.48,.55,.72);
+  addMesh(player,sphere,skin,0,1.48,-.52,.34,.34,.35);
+  addMesh(player,new THREE.ConeGeometry(.16,.48,5),mat(0xd59a37),0,1.37,-.91,1,1,1).rotation.x=Math.PI/2;
+  for(let x of [-1,1]){let wing=addMesh(player,new THREE.ConeGeometry(.38,1.8,5),dark,x*.7,1.1,.02,1,.35,1);wing.rotation.z=x*.2}
+  addMesh(player,new THREE.ConeGeometry(.2,.55,5),dark,0,.62,.7);
+ }
+ player.userData.height=f==='human'?1.9:f==='eagle'?1.8:1.5;
+}
+buildForm(form);player.position.set(0,0,0);
+const names={human:'İnsan formu',wolf:'Kurt formu',bear:'Ayı formu',eagle:'Kartal formu',dragon:'Ejderha formu'};
+function say(t){let el=document.getElementById('message');el.textContent=t;el.style.opacity=1;clearTimeout(say.timer);say.timer=setTimeout(()=>el.style.opacity=0,1600)}
+function setForm(f){form=f;buildForm(f);document.getElementById('formName').textContent=names[f];document.querySelectorAll('[data-form]').forEach(b=>b.classList.toggle('active',b.dataset.form===f));flying=(f==='eagle'||f==='dragon');say(names[f]+' seçildi')}
+document.querySelectorAll('[data-form]').forEach(b=>b.onclick=()=>setForm(b.dataset.form));
+let yaw=0,pitch=.16,moveX=0,moveY=0,camTouch=null;
+const stick=document.getElementById('stick'),nub=document.getElementById('nub');
+function stickMove(e){let r=stick.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2,dx=e.clientX-cx,dy=e.clientY-cy,len=Math.hypot(dx,dy),max=39;if(len>max){dx=dx/len*max;dy=dy/len*max}nub.style.transform=`translate(${dx}px,${dy}px)`;moveX=dx/max;moveY=dy/max}
+stick.addEventListener('pointerdown',e=>{stick.setPointerCapture(e.pointerId);stickMove(e)});
+stick.addEventListener('pointermove',e=>{if(e.buttons)stickMove(e)});
+function stopStick(){moveX=moveY=0;nub.style.transform='translate(0,0)'}
+stick.addEventListener('pointerup',stopStick);stick.addEventListener('pointercancel',stopStick);
+let look=null;
+renderer.domElement.addEventListener('pointerdown',e=>{if(e.clientX<145&&e.clientY>innerHeight-160)return;look={x:e.clientX,y:e.clientY}});
+renderer.domElement.addEventListener('pointermove',e=>{if(!look)return;let dx=e.clientX-look.x,dy=e.clientY-look.y;yaw-=dx*.006;pitch=Math.max(-.15,Math.min(.75,pitch+dy*.003));look={x:e.clientX,y:e.clientY}});
+renderer.domElement.addEventListener('pointerup',()=>look=null);renderer.domElement.addEventListener('pointercancel',()=>look=null);
+document.getElementById('run').onpointerdown=()=>run=true;document.getElementById('run').onpointerup=()=>run=false;document.getElementById('run').onpointerleave=()=>run=false;
+document.getElementById('jump').onclick=()=>{if(grounded||flying){velY=form==='eagle'||form==='dragon'?5.8:5.2;grounded=false}};
+document.getElementById('ability').onclick=()=>{if(flying){velY=7; say('Kanatlarını açtın!')}else if(form==='wolf'){say('Kurt duyuları: çevreyi keşfet!')}else if(form==='bear'){say('Ayı gücü!')}else if(form==='dragon'){say('Ejderha alev gücü!')}else say('Özel yetenek hazır değil')};
+document.getElementById('reset').onclick=()=>{yaw=0;pitch=.16};
+document.getElementById('quality').onchange=e=>{let v=e.target.value;renderer.setPixelRatio(Math.min(devicePixelRatio,v==='high'?1.7:v==='mid'?1.25:1));renderer.shadowMap.enabled=false;say('Grafik: '+e.target.options[e.target.selectedIndex].text)};
+const clock=new THREE.Clock();let last=0;
+function animate(){
+ requestAnimationFrame(animate);let dt=Math.min(clock.getDelta(),.04);
+ let speed=(run?8:4.2)*(form==='wolf'?1.35:form==='bear'?.82:form==='eagle'||form==='dragon'?1.1:1);
+ let forward=new THREE.Vector3(-Math.sin(yaw),0,-Math.cos(yaw)),right=new THREE.Vector3(Math.cos(yaw),0,-Math.sin(yaw));
+ let dir=forward.clone().multiplyScalar(-moveY).add(right.multiplyScalar(moveX));if(dir.length()>1)dir.normalize();
+ player.position.addScaledVector(dir,speed*dt);
+ if(dir.lengthSq()>.01)player.rotation.y=Math.atan2(-dir.x,-dir.z);
+ if(flying){velY+=(-2.4)*dt;if(moveY<-.15)velY+=2.5*dt;velY=Math.max(-3,Math.min(5.5,velY))}
+ else velY-=14*dt;
+ player.position.y+=velY*dt;
+ if(player.position.y<0){player.position.y=0;velY=0;grounded=true}
+ const h=player.userData.height||1.8;
+ let target=new THREE.Vector3(player.position.x+Math.sin(yaw)*7,player.position.y+h+3+pitch*4,player.position.z+Math.cos(yaw)*7);
+ camera.position.lerp(target,1-Math.pow(.001,dt));camera.lookAt(player.position.x,player.position.y+h*.72,player.position.z);
+ // subtle breathing sway
+ if(dir.lengthSq()>.01){player.position.y+=Math.sin(clock.elapsedTime*10)*.012}
+ renderer.render(scene,camera);
+}
+animate();
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+say('Vahşi dünyaya hoş geldin!');
+})();
+</script>
+</body>
+</html>
